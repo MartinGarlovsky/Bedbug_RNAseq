@@ -23,7 +23,6 @@ txi_sb <- tximport(files, type = "salmon", tx2gene = tx2gene, countsFromAbundanc
 #write_csv(x = data.frame(txi_sb$counts) %>% rownames_to_column(var = "gene_id"), file = "data/sb_count_matrix.csv")
 
 
-
 # > Postmating response data ####
 # Directory where renamed quant.sf files are stored
 quant_pmr <- "postmating_response/collected_quant_files"
