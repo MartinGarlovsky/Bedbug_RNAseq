@@ -25,27 +25,19 @@ signal_peps <- read_rds("data/cimex_signal_peps_combined.rds") %>%
 
 # # > Importing data ####
 sb_count_matrix <- read_csv("data/sb_count_matrix.csv")
-head(sb_count_matrix)
-str(sb_count_matrix)
-dim(sb_count_matrix)
 
 # filter genes with less than 20 reads
 sb_data <- sb_count_matrix[which(rowSums(sb_count_matrix[, 3:ncol(sb_count_matrix)]) >= 20), ] %>%
   mutate(across(where(is.numeric), ~ round(.x)))
 
-### Design matrix
-# Adding a column "condition" with the sample information
+### sample info
 sb_Info <- data.frame(samp_info = colnames(sb_data)[-c(1)]) %>%
   separate(samp_info, into = c("sex", "org"), remove = FALSE) %>%
   separate(org, into = c("org", "REP"), sep = "(?<=.)", extra = "drop")
 
 # filter > 5 cpm in 3 or more replicates
-dim(sb_data)
-
 Keep.sb <- rowSums(cpm(sb_data[, -1]) >= 5) >= 3
 sb.Filtered <- sb_data[Keep.sb, ]
-dim(sb.Filtered)
-
 sb_cts <- as.matrix(sb.Filtered[, -1]) %>% as.data.frame() #%>% dplyr::select(contains("Female"))
 rownames(sb_cts) <- sb.Filtered$gene_id
 
@@ -61,9 +53,8 @@ dgeList <- DGEList(counts = sb_cts, group = sb_groups, genes = rownames(sb_cts))
 ### Filter out genes with low expression
 keep <- filterByExpr(dgeList)
 dgeList <- dgeList[keep, , keep.lib.sizes=FALSE]
-dim(dgeList)
 
-### Next, we need to normalize by first calculating normalization factors
+### calculating normalization factors
 dgeList <- calcNormFactors(dgeList)
 dgeList <- estimateCommonDisp(dgeList)
 dgeList <- estimateTagwiseDisp(dgeList)
@@ -86,17 +77,6 @@ qqnorm(z); qqline(z, col = 4,lwd=1,lty=1)
 boxplot(virginoom$E, xlab="", ylab="Log2 counts per million",las=2,main="Voom transformed logCPM")
 abline(h=median(virginoom$E),col="blue")
 par(mfrow=c(1,1))
-
-
-pheatmap(
-  mat               = cor(log10(sb_cts + 1), method='pearson', use='pairwise.complete.obs'),
-  #  color             = viridis::viridis(10),
-  border_color      = NA,
-  show_colnames     = TRUE,
-  show_rownames     = TRUE,
-  fontsize          = 12
-)
-
 
 # >> PCA ####
 cpm_dat <- data.frame(gene_id = sb.Filtered$gene_id,
@@ -137,6 +117,7 @@ PCA_tissues_plot <- PCA_sb %>%
   NULL
 
 PCA_tissues_plot
+
 
 # >> Heatmap ####
 
@@ -233,8 +214,6 @@ expressed_head <- all_tpm$gene_id[all_tpm$H >= 1]
 all_tpm_tau <- data.frame(all_tpm,
                           TAU = apply(all_tpm[, -1], 1, fTau))
 
-#hist(all_tpm_tau$TAU, breaks = 50)
-
 # identify tissue with highest tau for each gene to specify tissue biased genes
 all_tissue_spec <- all_tpm_tau %>%
   pivot_longer(cols = 2:c(ncol(.)-1)) %>%
@@ -244,7 +223,6 @@ all_tissue_spec <- all_tpm_tau %>%
   dplyr::rename(bias = name) %>%
   #filter(gene_id %in% norm_female$gene_id) %>%
   mutate(tau2 = if_else(TAU < 0.85, NA, TAU),
-         #tau.7 = if_else(TAU < 0.7, NA, TAU),
          bias = ifelse(is.na(tau2) == FALSE, str_sub(bias, start = -1), NA),
          sigp = ifelse(gene_id %in% signal_peps$gene_id, "sigp", NA)) %>%
   left_join(uniprot2entrez %>%
@@ -259,7 +237,6 @@ all_tissue_spec %>% count(bias)
 # write LRT and MSL signal peptide proteins for AF3
 # all_tissue_spec %>% filter(sigp == "sigp", bias == "M") %>% distinct(accession) %>% write_csv("output/rna_seq_results/tissue_specificity/msl_sigp.csv")
 # all_tissue_spec %>% filter(is.na(sigp) == FALSE, bias == "L") %>% distinct(accession) %>% write_csv("output/rna_seq_results/tissue_specificity/lrt_sigp.csv")
-
 
 # expression of tissue-specific genes as a fraction of total expressed in that tissue
 all_tissue_spec %>% count(bias) %>%
@@ -287,17 +264,7 @@ all_tissue_spec %>% count(bias) %>%
   #ggsave('plots/tissue_specificity/all_expressed.pdf', height = 4, width = 4.4, dpi = 600, useDingbats = FALSE)
   NULL
 
-# plot total numbers w/o signal peptide sequence
-all_tissue_spec %>%
-  filter(TAU >= 0.85) %>%
-  dplyr::count(bias, sigp) %>%
-  ggplot(aes(x = bias, y = n, fill = sigp)) +
-  geom_col() +
-  #scale_fill_manual(values = Hiroshige.pal) +
-  #theme(legend.position = "") +
-  NULL
-
-# plot as a proportion
+# plot total numbers w/o signal peptide sequence as a proportion
 all_tissue_spec %>%
   filter(TAU >= 0.85) %>%
   dplyr::count(bias, sigp) %>%
@@ -332,7 +299,6 @@ tissue_spec_comb <- tau_msl_lrt_comb %>% pivot_longer(cols = 2:5) %>%
          sigp = ifelse(gene_id %in% signal_peps$gene_id, "sigp", NA))
 
 tissue_spec_comb %>% count(bias)
-tissue_spec_comb
 #write_rds(tissue_spec_comb, "output/tissue_specificity/tau_lrt_msl_comb_genes.rds")
 
 upset(fromList(list(FRT = na.omit(tissue_spec_comb$gene_id[tissue_spec_comb$bias == "F"]),
@@ -341,17 +307,6 @@ upset(fromList(list(FRT = na.omit(tissue_spec_comb$gene_id[tissue_spec_comb$bias
                     #DEG = pairwise_all_shrunk$gene_id[pairwise_all_shrunk$padj < 0.05 & abs(pairwise_all_shrunk$log2FoldChange) > 1.5 & pairwise_all_shrunk$timepoint == "0"]
                     )),
       keep.order = TRUE)
-
-
-upset(fromList(c(list(FRT = na.omit(tissue_spec_comb$gene_id[tissue_spec_comb$bias == "F"])),
-                 split(all_tissue_spec$gene_id, all_tissue_spec$bias))),
-      keep.order = TRUE, nsets = 6)
-
-
-ggVennDiagram(list(FRT = na.omit(tissue_spec_comb$gene_id[tissue_spec_comb$bias == "F"]),
-                   LRT = na.omit(all_tissue_spec$gene_id[all_tissue_spec$bias == "L"]),
-                   MSL = na.omit(all_tissue_spec$gene_id[all_tissue_spec$bias == "M"])),
-              label_color = "white")
 
 tau_euler <- plot(euler(c("msl" = 97, "lrt" = 105, "fem" = 75 + 105 + 97,
                           "msl&fem" = 265, "lrt&fem" = 135)),
@@ -364,27 +319,6 @@ tau_euler <- plot(euler(c("msl" = 97, "lrt" = 105, "fem" = 75 + 105 + 97,
 #pdf('plots/tissue_specificity/fem_tau_overlap.pdf', height = 10, width = 10)
 tau_euler
 #dev.off()
-
-
-tissue_spec_comb %>% count(bias) %>%
-  left_join(all_tissue_spec %>% count(bias), by = "bias")
-
-all_tissue_spec %>% count(bias) %>%
-  left_join(tissue_spec_comb %>% count(bias), by = "bias")
-
-tissue_spec_comb %>% filter(bias != "T") %>%
-  filter(TAU >= 0.85) %>%
-  dplyr::count(bias) %>%
-
-  ggplot(aes(x = bias, y = n, fill = bias)) +
-  geom_col() +
-  labs(x = "Tissue", y = "No. genes") +
-  theme_bw() +
-  theme(legend.position = "",
-        legend.title = element_blank(),
-        axis.title = element_text(size = 12)) +
-  NULL
-
 
 
 # > Signal peptides ####
@@ -536,7 +470,6 @@ chm_dist %>% #filter(bias %in% c("L", "M", "H")) %>%
   NULL
 
 
-
 # >> evolutionary rates ####
 one_ratio <- read.csv('data/codeml_model0_full_results.csv') %>%
   # filter dS < 2...
@@ -549,7 +482,6 @@ one_ratio <- read.csv('data/codeml_model0_full_results.csv') %>%
   mutate(bin = ntile(omega, 10)) %>%
   left_join(all_tissue_spec, by = c("GeneID" = "gene_id", "accession", "To")) %>%
   distinct(GeneID, .keep_all = TRUE)
-
 
 # genomewide average dN/dS
 one_ratio %>%
@@ -591,7 +523,6 @@ tissue_rates <- do.call(bind_rows, lapply(c('H', 'L', 'M', 'O', 'T'), function(x
 }))
 
 tissue_rates$FDR <- p.adjust(tissue_rates$p.value, method = 'fdr')
-
 tissue_rates %>%
   mutate(pval = ifelse(FDR < 0.001, '< 0.001', round(p.value, 3)),
          sigLabel = case_when(FDR < 0.001 ~ "***",
@@ -602,7 +533,6 @@ tissue_rates %>%
 # pairwise tests
 broom::tidy(pairwise.wilcox.test(x = one_ratio$omega, g = one_ratio$bias, p.adjust.method = "fdr")) %>%
   mutate(p.value = ifelse(p.value < 0.001, '< 0.001', round(p.value, 3)))
-
 
 # plot the results
 tissue_rates_mns <- one_ratio %>%
@@ -633,7 +563,7 @@ tissue_rates_mns <- one_ratio %>%
             size = 3, colour = "black") +
   geom_text(aes(y = mn + se + .0025, label = c("", "**", "**", "*")),
             size = 5, colour = "black") +
-  annotate("text", x = 2, y = 0.245, label = "Some text") +
+  annotate("text", x = 2, y = 0.245, label = "Some text") + # add label for annotating later
   scale_y_continuous(
     labels = scales::number_format(accuracy = 0.01)) +
   #ggsave('plots/tissue_specificity/fem_rates.pdf', height = 4, width = 4, dpi = 600, useDingbats = FALSE)
@@ -644,13 +574,14 @@ tissue_rates_mns
 
 # > Dmel orthologs ----------------------------------------------------------
 
-# import orthologs from Orthofinder results
+# load orthologs from Orthofinder
 hogs_long <- read_tsv('../proteomes/OrthoFinder/Results_27-Jun-2025/Phylogenetic_Hierarchical_Orthogroups/N0.tsv') %>%
   pivot_longer(cols = 4:12) %>%
   separate_rows(value, sep = ", ") %>%
   drop_na(value) %>%
   dplyr::rename(Protein = value, species = name)
 
+# load and match flybase Dmel ids
 flybase2uniprot <- read_tsv("data/FlyBase/FlyBaseAllGenes_2_Uniprot_2025_05_07.tsv") %>%
   mutate(gene_name = gsub("Dmel\\\\", "", x = gsub(" .*", "", x = `Gene Names`))) %>%
   dplyr::rename(FBgn = From, Accession = Entry) %>%
@@ -659,51 +590,28 @@ flybase2uniprot <- read_tsv("data/FlyBase/FlyBaseAllGenes_2_Uniprot_2025_05_07.t
               dplyr::select(HOG, Protein),
             by = c("Accession" = "Protein"))
 
+# match Cimex to Dmel orthologs
 cim2mel <- hogs_long %>% filter(species == "Cimex") %>%
   left_join(hogs_long %>% filter(species == "Drosophila"),
             by = "HOG", suffix = c("_Clec", "_Dmel")) %>%
   select(-starts_with("species")) %>%
-  # # annotate whether the Dmel ortholog is found in DmSP3 or Wigby's SFP list
-  # mutate(prot = case_when(Protein_Dmel %in% na.omit(wigbySFP$Accession) ~ "SFP",
-  #                         Protein_Dmel %in% na.omit(DmSP3$Accession) ~ "DmSP3",
-  #                         TRUE ~ NA)) %>%
   distinct(HOG, Protein_Clec, .keep_all = TRUE) %>%
   left_join(flybase2uniprot, by = c("Protein_Dmel" = "Accession", "HOG")) %>%
   #select(HOG:prot, FBgn, gene_name) %>%
   distinct(FBgn, .keep_all = TRUE) #%>% drop_na(prot)
-
+#write_csv(cim2mel, file = "output/cim2mel.csv")
 
 cimex_spec <- cim2mel %>%
   left_join(all_tissue_spec, by = c("Protein_Clec" = "accession")) %>%
   select(Protein_Clec, FBgn, gene_name, bias) %>% drop_na(bias)
 
-cimex_lrt_spec <- cim2mel %>%
-  left_join(all_tissue_spec, by = c("Protein_Clec" = "accession")) %>%
-  filter(bias == "L") %>%
-  select(Protein_Clec, FBgn, gene_name) %>% print(n = Inf)
-
-cimex_all_rt <- list(cimex_lrt_spec$FBgn)
-names(cimex_all_rt) <- "cimex_all_rt"
-
+# Dmel female expressed genes downloaded from McDonough-Goldstein et al. G3 supplementary material
 dros_frt <- readxl::read_xlsx("data/McDonough-Goldstein_etal/S1.FRTgenelists.xlsx")
-# spr
-dros_frt %>% filter(FBgn == "FBgn0029768")
-
-d2 <- base::append(split(dros_frt$FBgn, dros_frt$tissuemax)[-c(3)], cimex_all_rt)
-
-#ggVennDiagram(d2)
-upset(fromList(d2))
-
-dros_frt %>%
-  filter(#tissuemax != "NotSpec",
-    FBgn %in% c(cimex_lrt_spec$FBgn)) %>% print(n = Inf)
-
 
 cimex2dros_frt <- dros_frt %>% left_join(cimex_spec, by = "FBgn") %>% drop_na()
-
 #write_csv(cimex2dros_frt, "output/tissue_specificity/frt2dmelfrt.csv")
 
-
+# plot number of tissue-biased genes with orthologs with Dmel female reproductive tract specific genes
 dros_orth_tau <- all_tissue_spec %>%
   left_join(cim2mel, by = c("accession" = "Protein_Clec")) %>%
   distinct(gene_id, .keep_all = TRUE) %>%
@@ -715,7 +623,7 @@ dros_orth_tau <- all_tissue_spec %>%
 
   dplyr::count(bias, tissuemax) %>%
 
-  ggplot(aes(x = bias, y = n * 10, fill = tissuemax)) + # mutiply y axis by 10 to line up edges.
+  ggplot(aes(x = bias, y = n * 10, fill = tissuemax)) + # mutiply y axis by 10 to line up edges in figure. re-edited in inkscape
   geom_col() +
   #geom_col(position = "fill") +
   scale_fill_manual(values = MetBrewer::met.brewer("Archambault", 5)) +
@@ -763,12 +671,14 @@ sb_data %>% filter(gene_id == "LOC112128101")
 raw_tpm <- read_tsv("sex_bias/NF_OUT/star_salmon/salmon.merged.gene_tpm.tsv") %>%
   select(-gene_name)
 
+# filter genes expressed 1 ≥ TPM
 expressed_raw_tpm <- raw_tpm %>%
   pivot_longer(cols = 2:ncol(.)) %>%
   group_by(gene_id) %>%
   summarise(mn = mean(value, na.rm = TRUE)) %>%
   filter(mn >= 1)
 
+# plot Sex peptide receptor
 raw_tpm %>%
   # filter to include only genes expressed 1 ≥ TPM
   filter(gene_id %in% expressed_raw_tpm$gene_id) %>%
@@ -787,58 +697,7 @@ raw_tpm %>%
   #ggsave('plots/tissue_specificity/SPR_express.pdf', height = 3, width = 3, dpi = 600, useDingbats = FALSE)
   NULL
 
-raw_tpm %>%
-  filter(gene_id == "LOC112128101") %>%
-  pivot_longer(cols = 2:19) %>%
-  separate(name, into = c("sex", "org"), remove = FALSE) %>%
-  separate(org, into = c("org", "REP"), sep = "(?<=.)", extra = "drop") %>%
-  group_by(org) %>%
-  summarise(mn = mean(value),
-            se = sd(value)/sqrt(n())) %>%
-  ggplot(aes(x = org, y = mn, fill = org)) +
-  geom_errorbar(aes(ymin = mn - se, ymax = mn + se), width = .25) +
-  geom_col() +
-  scale_fill_manual(values = MetBrewer::met.brewer("Johnson", 5)) +
-  ggtitle("LOC112128101 (SPR-like)") +
-  labs(y = "TPM") +
-  theme_bw() +
-  theme(legend.position = "",
-        axis.title.x = element_blank()) +
-  NULL
-
-
-
-
-cimex2dros_frt %>% filter(bias == "L") %>% print(n = Inf)
-cimex2dros_frt %>% filter(bias == "M") %>% print(n = Inf)
-
-
-cimex_spec %>% filter(bias == "L" | bias == "M")
-
-
-raw_tpm %>%
-  filter(gene_id %in% c(cim2mel %>%
-                          filter(gene_name %in% c(cimex2dros_frt %>% filter(bias == "L") %>% pull(gene_name))) %>%
-                          left_join(uniprot2entrez, by = c("Protein_Clec" = "accession")) %>% pull(gene_id))) %>%
-  left_join(uniprot2entrez, by = c("gene_id")) %>%
-  pivot_longer(cols = 2:19) %>%
-  separate(name, into = c("sex", "org"), remove = FALSE) %>%
-  separate(org, into = c("org", "REP"), sep = "(?<=.)", extra = "drop") %>%
-  group_by(Gene.Name, org) %>%
-  summarise(mn = mean(value),
-            se = sd(value)/sqrt(n())) %>%
-  ggplot(aes(x = org, y = mn, fill = org)) +
-  geom_errorbar(aes(ymin = mn - se, ymax = mn + se), width = .25) +
-  geom_col() +
-  scale_fill_manual(values = MetBrewer::met.brewer("Johnson", 5)) +
-  labs(y = "TPM") +
-  facet_wrap(~Gene.Name, scales = "free_y", ncol = 3) +
-  theme_bw() +
-  theme(legend.position = "",
-        axis.title.x = element_blank()) +
-  NULL
-
-
+# Plot genes with highest expression in MSL and Dmel orthologs
 raw_tpm %>%
   filter(gene_id %in% c("LOC112128101", cim2mel %>%
                           filter(gene_name %in% c(cimex2dros_frt %>% filter(bias == "M") %>% pull(gene_name))) %>%
@@ -847,34 +706,60 @@ raw_tpm %>%
   mutate(gene_name = if_else(grepl("uncharacterized", x = Gene.Name),
                              gsub("\\(.*", "", x = Gene.Name),
                              gsub("\\(.*", "", x = Gene.Name))) %>%
+  distinct(gene_id, .keep_all = TRUE) %>%
   pivot_longer(cols = 2:19) %>%
   separate(name, into = c("sex", "org"), remove = FALSE) %>%
   separate(org, into = c("org", "REP"), sep = "(?<=.)", extra = "drop") %>%
-  group_by(gene_name, org) %>%
-  summarise(mn = mean(value),
-            se = sd(value)/sqrt(n())) %>%
 
-  ggplot(aes(x = org, y = mn, fill = org)) +
-  geom_errorbar(aes(ymin = mn - se, ymax = mn + se), width = .25) +
-  geom_col() +
-  scale_fill_manual(values = MetBrewer::met.brewer("Johnson", 5)) +
-  labs(y = "TPM") +
-  facet_wrap(~gene_name, scales = "free_y", ncol = 3) +
+  ggplot(aes(x = org, y = log2(value + 1), colour = org)) +
+  geom_jitter() +
+  scale_colour_manual(values = MetBrewer::met.brewer("Johnson", 5)) +
+  labs(y = "log2(TPM + 1)") +
+  facet_wrap(~ gene_name, scales = "free_y", nrow = 3, labeller = labeller(gene_name = label_wrap_gen(width = 25))) +
   theme_bw() +
   theme(legend.position = "",
-        axis.title.x = element_blank()) +
+        axis.title.x = element_blank(),
+        strip.text = element_text(size = 10)) +
   NULL
+#ggsave('plots/tissue_specificity/Dros_MSL.pdf', height = 6, width = 20, dpi = 600, useDingbats = FALSE)
+
+
+# Plot genes with highest expression in LRT and Dmel orthologs
+raw_tpm %>%
+  filter(gene_id %in% c(cim2mel %>%
+                          filter(gene_name %in% c(cimex2dros_frt %>% filter(bias == "L") %>% pull(gene_name))) %>%
+                          left_join(uniprot2entrez, by = c("Protein_Clec" = "accession")) %>% pull(gene_id))) %>%
+  left_join(uniprot2entrez, by = c("gene_id")) %>% #pull(Gene.Name)
+  mutate(gene_name = if_else(grepl("uncharacterized", x = Gene.Name),
+                             gsub("\\(.*", "", x = Gene.Name),
+                             gsub("\\(.*", "", x = Gene.Name))) %>%
+  distinct(gene_id, .keep_all = TRUE) %>%
+  pivot_longer(cols = 2:19) %>%
+  separate(name, into = c("sex", "org"), remove = FALSE) %>%
+  separate(org, into = c("org", "REP"), sep = "(?<=.)", extra = "drop") %>%
+
+  ggplot(aes(x = org, y = log2(value + 1), colour = org)) +
+  geom_jitter() +
+  scale_colour_manual(values = MetBrewer::met.brewer("Johnson", 5)) +
+  labs(y = "log2(TPM + 1)") +
+  facet_wrap(~ gene_name, scales = "free_y", nrow = 3, labeller = labeller(gene_name = label_wrap_gen(width = 25))) +
+  theme_bw() +
+  theme(legend.position = "",
+        axis.title.x = element_blank(),
+        strip.text = element_text(size = 10)) +
+  NULL
+#ggsave('plots/tissue_specificity/Dros_LRT.pdf', height = 6, width = 15, dpi = 600, useDingbats = FALSE)
 
 
 
 # > Expression of "SFPs" in female tissues ####
 
-# list of cimex "sfps"
+# list of cimex "sfps" obtained from proteomics analysis of male reproductive tissues (Garlovsky et al. in prep)
 cimex_sfps <- read_csv("data/male_rt/cimex_secretome.csv") %>%
   left_join(uniprot2entrez, by = c("Protein" = "accession"))
 
 
-# Wigby et al. 2020 Phil. Trans. B. Dmel SFPs ####
+# Dmel SFPs downloaded from Wigby et al. 2020 Phil. Trans. B. supplementary material
 wigbySFP <- read.csv('data/paper_data/dmel_SFPs_wigby_etal2020.csv') %>%
   # only high confidence Sfps
   filter(category == 'highconf') %>%

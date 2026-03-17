@@ -7,6 +7,7 @@ library(eulerr)
 library(ggVennDiagram)
 library(factoextra)
 library(conflicted)
+
 select <- dplyr::select
 filter <- dplyr::filter
 count <- dplyr::count
@@ -22,21 +23,17 @@ signal_peps <- read_rds("data/cimex_signal_peps_combined.rds") %>%
   left_join(uniprot2entrez %>% dplyr::select(gene_id, accession), by = c("Protein" = "accession"))
 
 # load tissue specific genes
-all_tissue_spec <- read_csv("output/postmating_female_response/tau_genes.csv")
-
+all_tissue_spec <- read_csv("output/tissue_specificity/tau_genes.csv")
 
 # > Importing data ####
-txi <- read_rds("data/txi_pmr.rds")
+txi_pmr <- read_rds("data/txi_pmr.rds")
 metadata_pmr <- read_rds("data/metadata_pmr.rds")
 
 # DEseq2 ------------------------------------------------------------------
-dds <- DESeqDataSetFromTximport(txi, metadata_pmr,
+dds <- DESeqDataSetFromTximport(txi_pmr, metadata_pmr,
                                 design = ~ timepoint + org + timepoint:org)
 
 dds <- DESeq(dds)
-resTC <- results(dds)
-
-vsd <- vst(dds, blind = FALSE)
 rld <- rlog(dds, blind = FALSE)
 
 # normalised counts
@@ -52,27 +49,6 @@ norm_long <- norm_deseq %>%
               mutate(samp_info = paste(timepoint, org, replicate, sep = ".")),
             by = c("name" = "samp_info")) %>%
   mutate(org.gene = paste(org, gene_id, sep = "-"))
-
-mn_expr <- norm_long %>%
-  mutate(grp = paste(timepoint, org, sep = ".")) %>%
-  group_by(gene_id, grp) %>%
-  mutate(mn_expr = mean(value)) %>%
-  ungroup() %>%
-  distinct(gene_id, grp, .keep_all = TRUE) %>%
-  select(gene_id, timepoint, org, tp, grp, org.gene, mn_expr)
-
-DESeq2::plotMA(dds)
-plotDispEsts(dds)
-
-# sample correlations
-pheatmap(
-  mat               = cor(norm_deseq[, -1], method='pearson', use='pairwise.complete.obs'),
-  #  color             = viridis::viridis(10),
-  border_color      = NA,
-  show_colnames     = TRUE,
-  show_rownames     = TRUE,
-  fontsize          = 12
-)
 
 # joint PCA
 most_var_all <- norm_deseq[, -1] %>%
@@ -276,42 +252,22 @@ pmr_topanno <- HeatmapAnnotation(organ = metadata_pmr$org,
                                  time = metadata_pmr$timepoint,
                                  col = list(organ = c('MSL' = MetBrewer::met.brewer("Johnson", 5)[3],
                                                       'LRT' = MetBrewer::met.brewer("Johnson", 5)[2]),
-                                            # time = setNames(RColorBrewer::brewer.pal(5, name = "YlOrRd")[c(1, 5, 2:4)],
-                                            #                 unique(metadata_pmr$timepoint)),
                                             time = setNames(viridis::viridis(5),
                                                             unique(gsub("\\..*", "", x = colnames(norm_deseq_annos[-c(1, 30:32)]))))))
 
-left_annot <- rowAnnotation(
-  bias = norm_deseq_annos$bias,
-  sigp = norm_deseq_annos$sigp,
-  col = list(
-    bias = setNames(cbPalette[1:n_distinct(na.omit(norm_deseq_annos$bias)) + 1],
-                    unique(na.omit(norm_deseq_annos$bias))),
-    sigp = setNames("red",
-                    unique(na.omit(norm_deseq_annos$sigp)))
-  ),
-  na_col = NA,
-  title = NULL,
-  #show_legend = FALSE,
-  show_annotation_name = FALSE)
-
-# draw the heatmap
-Heatmap(pheatmap:::scale_rows(norm_deseq_annos[, -c(1, 30:32)]),
-        #col = viridis::inferno(25),
-        heatmap_legend_param = list(title = "log2(CPM + 1)",
-                                    title_position = "leftcenter-rot"),
-        #left_annotation = left_annot,
-        # right_annotation = right_anno,
-        top_annotation = pmr_topanno,
-        show_row_names = FALSE,
-        show_row_dend = FALSE,
-        # show_column_names = FALSE,
-        column_split = 2,
-        column_gap = unit(5, "mm"),
-        row_title = NULL,
-        column_title = NULL,
-        use_raster = FALSE)
-
+# # draw the heatmap
+# Heatmap(pheatmap:::scale_rows(norm_deseq_annos[, -c(1, 30:32)]),
+#         #col = viridis::inferno(25),
+#         heatmap_legend_param = list(title = "log2(CPM + 1)",
+#                                     title_position = "leftcenter-rot"),
+#         top_annotation = pmr_topanno,
+#         show_row_names = FALSE,
+#         show_row_dend = FALSE,
+#         column_split = 2,
+#         column_gap = unit(5, "mm"),
+#         row_title = NULL,
+#         column_title = NULL,
+#         use_raster = FALSE)
 
 
 # > Differential expression analysis ####
@@ -319,7 +275,7 @@ Heatmap(pheatmap:::scale_rows(norm_deseq_annos[, -c(1, 30:32)]),
 # >> Pairwise differences ####
 
 # >>> MSL vs LRT ####
-dds_p <- DESeqDataSetFromTximport(txi, metadata_pmr, design = ~ grp)
+dds_p <- DESeqDataSetFromTximport(txi_pmr, metadata_pmr, design = ~ grp)
 
 # make contrasts
 contrasts.MSLvsLRToriginal <- list(c("grp", "MSL_0", "LRT_0"),
@@ -390,18 +346,18 @@ pairwise_all_shrunk %>%
 # >>>> DESeq2 pairwise vs. unmated
 
 # >> MSL ####
-msl_samples <- grepl("MSL", x = colnames(txi$counts))
+msl_samples <- grepl("MSL", x = colnames(txi_pmr$counts))
 
 # Subset txi
 txi_msl <- list(
-  counts = txi$counts[, msl_samples],
-  abundance = txi$abundance[, msl_samples],
-  length = txi$length[, msl_samples],
-  countsFromAbundance = txi$countsFromAbundance
+  counts = txi_pmr$counts[, msl_samples],
+  abundance = txi_pmr$abundance[, msl_samples],
+  length = txi_pmr$length[, msl_samples],
+  countsFromAbundance = txi_pmr$countsFromAbundance
 )
 
 # Preserve metadata if needed
-attributes(txi_msl) <- attributes(txi)
+attributes(txi_msl) <- attributes(txi_pmr)
 
 dds.msl <- DESeqDataSetFromTximport(txi_msl, metadata_pmr %>% filter(org == "MSL"),
                                     design = ~ grp)
@@ -442,18 +398,18 @@ if(!file.exists("output/postmating_female_response/msl.shrunken.rds")){
 
 
 # >> LRT ####
-lrt_samples <- grepl("LRT", x = colnames(txi$counts))
+lrt_samples <- grepl("LRT", x = colnames(txi_pmr$counts))
 
 # Subset txi
 txi_lrt <- list(
-  counts = txi$counts[, lrt_samples],
-  abundance = txi$abundance[, lrt_samples],
-  length = txi$length[, lrt_samples],
-  countsFromAbundance = txi$countsFromAbundance
+  counts = txi_pmr$counts[, lrt_samples],
+  abundance = txi_pmr$abundance[, lrt_samples],
+  length = txi_pmr$length[, lrt_samples],
+  countsFromAbundance = txi_pmr$countsFromAbundance
 )
 
 # Preserve metadata if needed
-attributes(txi_lrt) <- attributes(txi)
+attributes(txi_lrt) <- attributes(txi_pmr)
 
 dds.lrt <- DESeqDataSetFromTximport(txi_lrt, metadata_pmr %>% filter(org == "LRT"),
                                     design = ~ grp)
@@ -597,93 +553,6 @@ DEG_dots <- mated_unmated %>%
   NULL
 DEG_dots
 
-cowplot::plot_grid(DEG_cols + theme(legend.position = c(0.1, 0.9)),
-                   DEG_dots + theme(legend.position = ""),
-                   #rel_heights = c(1, 0.4),
-                   nrow = 1#, labels = c("A)", "B)")
-                   )
-#ggsave('plots/postmating_female_response/concordant_timecourse.pdf', height = 10, width = 12, dpi = 600, useDingbats = FALSE)
-
-
-mated_unmated %>%
-  group_by(up_down, timepoint, tissue) %>%
-  filter(is.na(up_down) == FALSE) %>%
-  summarise(N = n(),
-            mn_fc = median(log2FoldChange),
-            se_fc = sd(log2FoldChange)/sqrt(N)) %>%
-  bind_rows(data.frame(up_down = c("up"),
-                       timepoint = c("0"),
-                       tissue = c("MSL"),
-                       N = c(0),
-                       mn_fc = c(0),
-                       se_fc = c(0))) %>%
-  mutate(nminus = if_else(up_down == "up", 0.15, -0.15)) %>%
-
-  ggplot(aes(x = timepoint, y = mn_fc, colour = tissue)) +
-  geom_hline(yintercept = 0) +
-  geom_line(aes(group = interaction(tissue, up_down))) +
-  geom_point() +
-  geom_errorbar(aes(ymin = mn_fc - se_fc, ymax = mn_fc + se_fc), width = .1) +
-  scale_x_discrete(labels = c("0h", "3h", "6h", "24h")) +
-  scale_colour_manual(values = MetBrewer::met.brewer("Johnson", 5)[3:2]) +
-  labs(x = "Time after mating", y = "Median fold-change") +
-  theme_bw() +
-  theme(legend.position = c(0.1, 0.9),
-        legend.title = element_blank(),
-        legend.background = element_blank(),
-        axis.title = element_text(size = 15)) +
-  #geom_text(aes(label = N, y = nminus), position = position_dodge(0.9), vjust = 0.5) +
-  NULL
-
-
-# look at correlations between timepoints - is there a delayed set of shared gene expression changes?
-mated_unmated %>% select(.id, gene_id, log2FoldChange) %>%
-  pivot_wider(names_from = .id,
-              values_from = log2FoldChange) %>%
-  select(gene_id, MSL = MSL_0_vs_MSL_3, contains("LRT")) %>%
-  pivot_longer(cols = 3:6, values_to = "LRT") %>%
-
-  ggplot(aes(x = MSL, y = LRT)) +
-  geom_point() +
-  ggpubr::stat_cor()  +
-  stat_smooth(method = "lm") +
-  facet_grid(~factor(name, levels=c('LRT_0_vs_LRT_0.5', 'LRT_0_vs_LRT_3',
-                                            'LRT_0_vs_LRT_6', 'LRT_0_vs_LRT_24')))
-
-
-df2 <- mated_unmated %>% select(gene_id, .id, log2FoldChange) %>%
-  mutate(org = str_sub(.id, 1, 3),
-         time = gsub(".*_", "", .id)) %>%
-  select(gene_id, org, time, log2FoldChange) %>%
-  filter(gene_id %in%
-           base::intersect(mated_unmated %>%
-                             filter(padj < 0.05 & log2FoldChange > 1.5 | log2FoldChange < -1.5 & tissue == "MSL") %>%
-                             pull(gene_id),
-                           mated_unmated %>%
-                             filter(padj < 0.05 & log2FoldChange > 1.5 | log2FoldChange < -1.5 & tissue == "LRT") %>%
-                             pull(gene_id)))
-
-df2 %>% inner_join(# self-join by gene_id to create all time combinations
-  df2 %>%
-    filter(org == "LRT") %>%
-    select(gene_id, LRT_time = time, mn_val_LRT = log2FoldChange),
-  by = "gene_id"
-) %>%
-  filter(org == "MSL") %>%
-  transmute(
-    gene_id,
-    MSL_time = time,
-    LRT_time,
-    mn_val_MSL = log2FoldChange,
-    mn_val_LRT
-  ) %>%
-
-  ggplot(aes(x = mn_val_MSL, y = mn_val_LRT)) +
-  geom_point() +
-  ggpubr::stat_cor(label.y = 2.8)  +
-  stat_smooth(method = "lm") +
-  facet_grid(rows = factor(MSL_time, levels = c('0.5', '3', '6', '24')) ~
-               factor(LRT_time, levels = c('0.5', '3', '6', '24')), scales = "free_y")
 
 
 # > clustering ####
@@ -712,7 +581,6 @@ Heatmap(msl_matrix,
         column_title = NULL)
 
 msl_dist <- dist(msl_matrix)
-
 msl_hclust <- hclust(msl_dist, method = "complete")
 
 msl_cluster <- cutree(msl_hclust, k = 5) %>%
@@ -785,23 +653,10 @@ lrt_matrix <- norm_deseq %>% select(gene_id, contains("LRT")) #%>% as.matrix()
 # assign rownames
 rownames(lrt_matrix) <- lrt_matrix$gene_id
 lrt_matrix <- as.matrix(lrt_matrix[, -1])
-
 include_lrt <- c(mated_unmated$gene_id[is.na(mated_unmated$up_down) == FALSE & mated_unmated$tissue == "LRT"])
 
 lrt_matrix <- subset(lrt_matrix, rownames(lrt_matrix) %in% include_lrt)
-
 lrt_matrix <- pheatmap:::scale_rows(lrt_matrix)
-
-
-Heatmap(lrt_matrix,
-        heatmap_legend_param = list(title = "log2(TPM + 1)",
-                                    title_position = "leftcenter-rot"),
-        show_row_names = FALSE,
-        show_row_dend = FALSE,
-        row_split = 2,
-        column_gap = unit(0, "mm"),
-        row_title = NULL,
-        column_title = NULL)
 
 lrt_dist <- dist(lrt_matrix)
 
@@ -876,24 +731,6 @@ bind_rows(trans_msl_cluster,
   theme_bw() +
   #theme(legend.position = "") +
   NULL
-
-
-# expression of Dros genes in PMR
-cimex2dros_frt <- read_csv("output/tissue_specificity/frt2dmelfrt.csv")
-
-trans_msl_cluster %>%
-  left_join(uniprot2entrez, by = "gene_id") %>%
-  distinct(gene_id, org, .keep_all = TRUE) %>%
-  left_join(cimex2dros_frt, by = c("accession" = "Protein_Clec")) %>%
-  drop_na(FBgn) %>%
-  select(gene_id:cluster, Gene.Name:gene_symbol)
-
-trans_lrt_cluster %>%
-  left_join(uniprot2entrez, by = "gene_id") %>%
-  distinct(gene_id, org, .keep_all = TRUE) %>%
-  left_join(cimex2dros_frt, by = c("accession" = "Protein_Clec")) %>%
-  drop_na(FBgn) %>%
-  select(gene_id:cluster, Gene.Name:gene_symbol)
 
 
 
@@ -1060,46 +897,6 @@ com_cor_dat %>%
                factor(LRT_time, levels = c('v', '0h', '3h', '6h', '24h')), scales = "free_y")
 
 
-com_cor_dat %>%
-  group_by(MSL_time, LRT_time) %>%
-  do(fit = broom::tidy(cor.test(.$mn_val_MSL, .$mn_val_LRT, method = "p"))) %>%
-  unnest(fit) %>%
-
-  ggplot(aes(x = factor(LRT_time, levels = c('v', '0h', '3h', '6h', '24h')),
-             y = estimate, colour = MSL_time
-  )) +
-  geom_hline(yintercept = 0, lty = 2) +
-  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = .25, position = position_dodge(width = .5)) +
-  geom_line(aes(group = MSL_time), position = position_dodge(width = .5)) +
-  geom_point(size = 5, position = position_dodge(width = .5)) +
-  labs(x = "LRT timepoint") +
-  scale_colour_manual(values = viridis::viridis(n = 5)[c(2, 5, 3, 4, 1)]) +
-  #facet_wrap(~ factor(MSL_time, levels = c('v', '0h', '3h', '6h', '24h')), nrow = 1) +
-  theme_bw() +
-  #theme(legend.position = "") +
-  NULL
-
-
-com_cor_dat %>% filter(MSL_time == LRT_time) %>%
-  group_by(MSL_time, LRT_time) %>%
-  do(fit = broom::tidy(cor.test(.$mn_val_MSL, .$mn_val_LRT, method = "p"))) %>%
-  unnest(fit) %>%
-
-  ggplot(aes(x = factor(LRT_time, levels = c('v', '0h', '3h', '6h', '24h')),
-             y = estimate#, colour = MSL_time
-  )) +
-  geom_hline(yintercept = 0, lty = 2) +
-  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = .25, position = position_dodge(width = .5)) +
-  geom_line(aes(group = MSL_time), position = position_dodge(width = .5)) +
-  geom_point(size = 5, position = position_dodge(width = .5)) +
-  labs(x = "Timepoint") +
-  #scale_colour_manual(values = viridis::viridis(n = 5)[c(2, 5, 3, 4, 1)]) +
-  #facet_wrap(~ factor(MSL_time, levels = c('v', '0h', '3h', '6h', '24h')), nrow = 1) +
-  theme_bw() +
-  theme(legend.position = "") +
-  NULL
-
-
 cor_plot <- com_cor_dat %>%
   group_by(MSL_time, LRT_time) %>%
   do(fit = broom::tidy(cor.test(.$mn_val_MSL, .$mn_val_LRT, method = "p"))) %>%
@@ -1123,15 +920,14 @@ cor_plot
 cowplot::plot_grid(line_plot +
                      labs(x = "Time after mating", y = "normalised expression") +
                      theme_bw() +
-                     theme(legend.position = c(0.9, 0.1)),
+                     theme(legend.position = c(0.05, 0.05),
+                           legend.title = element_blank(),
+                           legend.background = element_blank()),
                    cor_plot + labs(y = "Pearson's r"),
                    rel_heights = c(1, 0.4),
                    nrow = 2,
                    labels = c("A)", "B)"))
 #ggsave('plots/postmating_female_response/concordant_timecourse.pdf', height = 10, width = 12, dpi = 600, useDingbats = FALSE)
-
-
-
 
 
 

@@ -1,7 +1,11 @@
 library(tximport)
 
 # > Tissue specificity data ####
-# Directory where renamed quant.sf files are stored
+# For the tissue-specific expression analysis, we combined unmated samples from the
+# heads and gonads and unmated mesospermalege and lower reproductive tract samples
+# and ran the nf-core/rnaseq pipeline to quantify gene expression with respect to library
+# size accounting for different sequencing depths between samples.
+
 quant_dir <- "sex_bias/collected_quant_files"
 
 # List all quant.sf files
@@ -24,7 +28,6 @@ txi_sb <- tximport(files, type = "salmon", tx2gene = tx2gene, countsFromAbundanc
 
 
 # > Postmating response data ####
-# Directory where renamed quant.sf files are stored
 quant_pmr <- "postmating_response/collected_quant_files"
 
 # List all quant.sf files

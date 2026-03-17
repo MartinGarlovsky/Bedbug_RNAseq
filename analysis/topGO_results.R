@@ -123,68 +123,6 @@ parents <- mget(GO_tau_comb$GO.ID[GO_tau_comb$GO.cat == "BP"], GOBPPARENTS)
 
 library(AnnotationDbi)
 
-# summarise_go_terms <- function(go_ids, ontologies = c("BP","MF","CC"), max_terms = 10) {
-#
-#   # match ontology argument
-#   ontologies <- match.arg(ontologies, several.ok = TRUE)
-#
-#   # ancestor database
-#   ancestor_db <- list(
-#     BP = GOBPANCESTOR,
-#     MF = GOMFANCESTOR,
-#     CC = GOCCANCESTOR
-#   )
-#
-#   root_terms <- c(BP="GO:0008150", MF="GO:0003674", CC="GO:0005575")
-#
-#   results <- list()
-#
-#   for(ont in ontologies){
-#     # filter GO IDs for this ontology
-#     # fallback: we try to keep only IDs in GO.db
-#     go_in_ont <- go_ids[sapply(go_ids, function(x) !is.null(ancestor_db[[ont]][[x]]))]
-#     if(length(go_in_ont)==0) next
-#
-#     # get all ancestors (excluding root)
-#     all_ancestors <- unlist(lapply(go_in_ont, function(go){
-#       anc <- ancestor_db[[ont]][[go]]
-#       anc[anc != root_terms[ont]]  # drop root
-#     }))
-#
-#     # count frequency of each ancestor
-#     anc_counts <- sort(table(all_ancestors), decreasing = TRUE)
-#
-#     if(length(anc_counts)==0) next
-#
-#     # select top N most common ancestors
-#     top_n <- head(anc_counts, max_terms)
-#
-#     go_ids_sel <- names(top_n)
-#     counts <- as.integer(top_n)
-#
-#     # get GO term names
-#     term_names <- Term(go_ids_sel)
-#
-#     # store in data frame
-#     df <- data.frame(
-#       GO_ID = go_ids_sel,
-#       Term = term_names,
-#       Count = counts,
-#       Ontology = ont,
-#       stringsAsFactors = FALSE
-#     )
-#
-#     results[[ont]] <- df
-#   }
-#
-#   # combine all ontologies
-#   summary_df <- do.call(rbind, results)
-#
-#   return(summary_df)
-# }
-#summarise_go_terms(GO_tau_comb$GO.ID[GO_tau_comb$.id == "m_genes"], max_terms = 15)
-
-
 summarise_go_terms <- function(go_ids,
                                ontologies = c("BP","MF","CC"),
                                max_terms = 10,
