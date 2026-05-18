@@ -14,13 +14,16 @@ uniprot2entrez <- read.delim("DAVID2entrez_geneID.txt") %>%
 # Load Cimex → Drosophila ortholog mapping
 cim2mel <- read_csv(file = "output/cim2mel.csv")
 
-
-# Load and prepare SFP–MSL AlphaFold interaction results
+# > Sfp-MSL results ####
 sfp_msl_results <- read_csv("data/wrangled/sfp_msl_results.csv") %>%
   left_join(uniprot2entrez, by = c("msl_prot" = "accession")) %>% dplyr::rename(msl_gene_id = gene_id) %>%
   #left_join(uniprot2entrez, by = c("sfp_prot" = "accession")) %>% dplyr::rename(sfp_gene_id = gene_id) %>%
-  mutate(gene_cimex = gsub("\\(.*", "", x = Gene.Name)) %>%
-  distinct(pcomb, .keep_all = TRUE)
+  mutate(gene_cimex = gsub("\\(.*", "", x = Gene.Name),
+         # extract PAE info from array
+         pae = gsub("\\[|\\]| ", "", x = chain_pair_pae_min)) %>%
+  distinct(pcomb, .keep_all = TRUE) %>%
+  separate(pae, into = c("chain_1_pae", "chain_12", "chain_21", "chain_2_pae"), sep = ",") %>%
+  mutate(across(chain_1_pae:chain_2_pae, as.numeric))
 
 # Subset high-confidence predicted SFP–MSL interactions (iptm ≥ 0.8)
 sfp_msl_interact <- sfp_msl_results %>% filter(iptm >= 0.8)
@@ -102,12 +105,17 @@ msl_tidy %>%
   NULL
 
 
-
-# Load and prepare LRT–SFP AlphaFold interaction results
+# > Sfp-LRT results ####
 lrt_sfp_results <- read_csv("data/wrangled/lrt_sfp_results.csv")%>%
   left_join(uniprot2entrez, by = c("lrt_prot" = "accession")) %>% dplyr::rename(lrt_gene_id = gene_id) %>%
-  mutate(gene_cimex = gsub("\\(.*", "", x = Gene.Name)) %>%
-  distinct(pcomb, .keep_all = TRUE)
+  mutate(gene_cimex = gsub("\\(.*", "", x = Gene.Name),
+         # extract PAE info from array
+         pae = gsub("\\[|\\]| ", "", x = chain_pair_pae_min)) %>%
+  distinct(pcomb, .keep_all = TRUE) %>%
+  separate(pae, into = c("chain_1_pae", "chain_12", "chain_21", "chain_2_pae"), sep = ",") %>%
+  mutate(across(chain_1_pae:chain_2_pae, as.numeric))
+
+
 
 # Calculate proportion of LRT proteins with predicted interactions
 n_distinct(lrt_sfp_results$lrt_prot[lrt_sfp_results$iptm >= 0.8])/n_distinct(lrt_sfp_results$lrt_prot) * 100
@@ -202,7 +210,7 @@ frt_interact %>%
 
 # Perform Fisher’s exact test comparing interaction proportions
 cont_int <- xtabs(N ~ tissue + iptms, data = frt_interact)
-fisher.test(cont_int)
+chisq.test(cont_int)
 
 
 # Compare mean network degree across protein classes
@@ -308,18 +316,25 @@ broom::tidy(pairwise.wilcox.test(x = af3_one_ratio$omega, g = af3_one_ratio$ppi,
 af3_one_ratio %>% filter(ppi != "other") %>%
   separate(ppi, into = c("tiss", "int"), remove = FALSE) %>%
   mutate(int = if_else(is.na(int) == TRUE, "not", int)) %>%
+  group_by(tiss, int) %>%
+  summarise(N = n(),
+            mn = mean(omega),
+            se = sd(omega)/sqrt(N)) %>%
 
-  ggplot(aes(x = tiss, y = omega, colour = tiss, shape = int)) +
-  stat_summary(size = 1, stroke = 2, lwd = 1.2, position = position_dodge(width = .5), fill = "white") +
-  geom_hline(yintercept = mean(one_ratio$omega), lty = 2) +
+  ggplot(aes(x = tiss, y = mn, colour = tiss, shape = int)) +
+  geom_errorbar(aes(ymin = mn - se, ymax = mn + se), position = position_dodge(width = .65), lwd = 1.2, width = 0) +
+  geom_point(size = 3, stroke = 2, position = position_dodge(width = .65), fill = "white") +
   scale_colour_manual(values = c(MetBrewer::met.brewer("Johnson", 4)[3:2], "royalblue"), guide = F) +
   scale_shape_manual(values = c(19, 21)) +
   scale_x_discrete(labels = c("LRT", "MSL", "Sfps")) +
   labs(x = "", y = "dN/dS") +
   theme_bw() +
-  #theme(legend.position = "bottom") +
+  geom_text(aes(y = 0.15, label = N),
+            position = position_dodge(width = .65),
+            size = 3, colour = "black") +
   #ggsave("plots/postmating_female_response/evo_rates_af3.pdf", height = 2.5, width = 4)
   NULL
+
 
 # Test difference in evolutionary rates between interacting and non-interacting MSL proteins (iptm ≥ 0.6)
 af3_one_ratio %>% filter(ppi6 != "other") %>%
@@ -332,5 +347,3 @@ one_ratio %>%
   mutate(ppi = if_else(accession %in% sfp_msl_results$sfp_prot[sfp_msl_results$iptm >= 0.8], "ppi", "not")) %>%
   do(fit = broom::tidy(wilcox.test(omega ~ ppi, data = .))) %>%
   unnest(fit)
-
-
