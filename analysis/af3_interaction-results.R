@@ -324,7 +324,7 @@ af3_one_ratio %>% filter(ppi != "other") %>%
   ggplot(aes(x = tiss, y = mn, colour = tiss, shape = int)) +
   geom_errorbar(aes(ymin = mn - se, ymax = mn + se), position = position_dodge(width = .65), lwd = 1.2, width = 0) +
   geom_point(size = 3, stroke = 2, position = position_dodge(width = .65), fill = "white") +
-  scale_colour_manual(values = c(MetBrewer::met.brewer("Johnson", 4)[3:2], "royalblue"), guide = F) +
+  scale_colour_manual(values = c(MetBrewer::met.brewer("Johnson", 4)[2:3], "royalblue"), guide = F) +
   scale_shape_manual(values = c(19, 21)) +
   scale_x_discrete(labels = c("LRT", "MSL", "Sfps")) +
   labs(x = "", y = "dN/dS") +
